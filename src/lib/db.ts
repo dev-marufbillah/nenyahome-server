@@ -11,7 +11,7 @@ export async function connectDb(): Promise<{ connected: boolean; mode: string }>
   }
   if (connected) return { connected: true, mode: "mongodb" };
   try {
-    await mongoose.connect(uri, { timeoutMS: 20000 });
+    await mongoose.connect(uri, { timeoutMS: 20000, maxPoolSize: 10, minPoolSize: 0 });
     connected = true;
     console.log("[NenyaHome] MongoDB Atlas connected.");
     return { connected: true, mode: "mongodb" };
