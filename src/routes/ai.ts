@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
-import { properties } from "../lib/store";
+import { listProperties } from "../lib/store";
+import type { PropertyRec } from "../lib/types";
 
 const router = Router();
-const limiter = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, legacyHeaders: false, message: { success: false, message: "NenyaHome Assistant is thinking too fast \u2014 please wait a moment and retry." } });
+const limiter = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, legacyHeaders: false, message: { success: false, message: "NenyaHome Assistant is thinking too fast — please wait a moment and retry." } });
 
 export interface ParsedNeeds { guests: number | null; nights: number | null; budgetBDT: number | null; perNightBDT: number | null; location: string | null }
 
-export function parseNeeds(message: string): ParsedNeeds {
+export function parseNeeds(message: string, properties: PropertyRec[]): ParsedNeeds {
   const lower = message.toLowerCase();
   const fam = lower.match(/(?:family of|for|guests?[:\s]*|people[:\s]*)\s*(\d{1,2})\b/);
   const guests = fam ? Number(fam[1]) : null;
@@ -26,7 +27,7 @@ export function parseNeeds(message: string): ParsedNeeds {
   return { guests, nights, budgetBDT, perNightBDT, location };
 }
 
-export function matchProperties(needs: ParsedNeeds) {
+export function matchProperties(needs: ParsedNeeds, properties: PropertyRec[]) {
   return properties
     .filter((p) => p.isPublished && !p.isArchived)
     .filter((p) => (needs.guests ? p.maxGuests >= needs.guests : true))
@@ -69,8 +70,9 @@ async function askGemini(userMessage: string, realData: unknown): Promise<string
 router.post("/chat", limiter, async (req, res) => {
   const message = String(req.body?.message || "").trim().slice(0, 800);
   if (!message) return res.status(422).json({ success: false, message: "Please type what you are looking for." });
-  const needs = parseNeeds(message);
-  const matches = matchProperties(needs);
+  const properties = await listProperties();
+  const needs = parseNeeds(message, properties);
+  const matches = matchProperties(needs, properties);
   const published = properties.filter((p) => p.isPublished && !p.isArchived);
   const realData = (matches.length ? matches : published.slice(0, 6)).map((p) => ({
     id: p.id, name: p.name, location: p.location, pricePerNightBDT: p.pricePerNight,
@@ -85,15 +87,15 @@ router.post("/chat", limiter, async (req, res) => {
   const bits: string[] = [];
   if (needs.guests) bits.push("for " + needs.guests + " guests");
   if (needs.nights) bits.push(needs.nights + " night(s)");
-  if (needs.budgetBDT) bits.push("budget \u09f3" + needs.budgetBDT.toLocaleString() + " BDT total" + (needs.perNightBDT ? " (\u2248\u09f3" + needs.perNightBDT.toLocaleString() + "/night)" : ""));
+  if (needs.budgetBDT) bits.push("budget ৳" + needs.budgetBDT.toLocaleString() + " BDT total" + (needs.perNightBDT ? " (≈৳" + needs.perNightBDT.toLocaleString() + "/night)" : ""));
   if (needs.location) bits.push("in " + needs.location);
   let reply: string;
   if (matches.length) {
-    const list = matches.slice(0, 3).map((p) => "\u2022 " + p.name + " \u2014 " + p.location + ", \u09f3" + p.pricePerNight.toLocaleString() + " BDT/night, sleeps " + p.maxGuests + ", min " + p.minNights + " night(s). Details: /properties/" + p.id).join("\n");
-    reply = "I searched our live published homes for " + (bits.join(", ") || "your stay") + ". Here are real matches:\n" + list + "\nPrices are fixed \u2014 total = nightly price \u00d7 nights, calculated for you at booking. Payment is due only after your stay is completed. Shall I open one of these for you?";
+    const list = matches.slice(0, 3).map((p) => "• " + p.name + " — " + p.location + ", ৳" + p.pricePerNight.toLocaleString() + " BDT/night, sleeps " + p.maxGuests + ", min " + p.minNights + " night(s). Details: /properties/" + p.id).join("\n");
+    reply = "I searched our live published homes for " + (bits.join(", ") || "your stay") + ". Here are real matches:\n" + list + "\nPrices are fixed — total = nightly price × nights, calculated for you at booking. Payment is due only after your stay is completed. Shall I open one of these for you?";
   } else {
     const closest = [...published].sort((a, b) => a.pricePerNight - b.pricePerNight)[0];
-    reply = "I could not find a published NenyaHome that matches " + (bits.join(", ") || "exactly") + " \u2014 I will not invent one. The closest real option is " + closest.name + " in " + closest.location + " at \u09f3" + closest.pricePerNight.toLocaleString() + " BDT/night (sleeps " + closest.maxGuests + "): /properties/" + closest.id + ". Adjusting budget, guests or dates slightly may unlock more homes.";
+    reply = "I could not find a published NenyaHome that matches " + (bits.join(", ") || "exactly") + " — I will not invent one. The closest real option is " + closest.name + " in " + closest.location + " at ৳" + closest.pricePerNight.toLocaleString() + " BDT/night (sleeps " + closest.maxGuests + "): /properties/" + closest.id + ". Adjusting budget, guests or dates slightly may unlock more homes.";
   }
   res.json({ success: true, data: { reply, matches, needs, source: "rules" } });
 });

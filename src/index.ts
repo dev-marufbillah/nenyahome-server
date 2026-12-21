@@ -12,7 +12,7 @@ import paymentRoutes, { stripeWebhook } from "./routes/payments";
 import aiRoutes from "./routes/ai";
 import adminRoutes from "./routes/admin";
 import { signDevToken } from "./lib/auth";
-import { users } from "./lib/store";
+import { ensureReady, userByEmail } from "./lib/store";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -28,6 +28,12 @@ app.use(cors({
   },
   credentials: true,
 }));
+
+// Connect to MongoDB + seed once per instance before handling API traffic
+app.use(async (_req, res, next) => {
+  try { await ensureReady(); next(); }
+  catch { res.status(503).json({ success: false, message: "Database unavailable. Please try again shortly." }); }
+});
 
 // Stripe webhook MUST be raw and before express.json()
 app.post("/api/payments/webhook", express.raw({ type: "application/json" }), stripeWebhook);
@@ -48,7 +54,7 @@ app.post("/api/auth/dev-login", async (req, res) => {
     return res.status(404).json({ success: false, message: "Dev login is disabled. Use Better Auth login." });
   }
   const email = String(req.body?.email || "").trim().toLowerCase();
-  const u = users.find((x) => x.email.toLowerCase() === email);
+  const u = await userByEmail(email);
   if (!u) return res.status(404).json({ success: false, message: "No seeded user with that email." });
   if (u.status !== "active") return res.status(403).json({ success: false, message: "Account deactivated." });
   // Seeded demo accounts must present their correct password — a wrong

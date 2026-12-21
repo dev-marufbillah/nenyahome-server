@@ -2,15 +2,22 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole, fail, type AuthedRequest } from "../lib/auth";
 import {
-  bookings, businesses, categories, issues, notifications, partnerApplications,
-  payments, properties, siteContent, setSiteContent, uid, users,
+  businessByOwnerId, categoryById, createBusiness, createCategory, createProperty, createUser,
+  deleteCategory, deleteProperty, getSiteContent, listBookings, listBusinesses, listCategories,
+  listContactMessages, listIssues, listNotifications, listPartnerApplications, listPayments,
+  listProperties, listUsers, propertyById, setSiteContent, uid, updateIssue, updatePartnerApplication,
+  updateCategory, updateProperty, updateUser, userByEmail, userById,
 } from "../lib/store";
 import type { FeatureRec } from "../lib/types";
 
 const router = Router();
 const adminOnly = [requireAuth, requireRole("admin")];
 
-router.get("/stats", ...adminOnly, (_req, res) => {
+router.get("/stats", ...adminOnly, async (_req, res) => {
+  const users = await listUsers();
+  const properties = await listProperties();
+  const bookings = await listBookings();
+  const payments = await listPayments();
   const revenue = payments.filter((p) => p.status === "paid").reduce((a, p) => a + p.amountBDT, 0);
   const monthly: Record<string, number> = {};
   for (const p of payments.filter((x) => x.status === "paid")) {
@@ -45,38 +52,39 @@ router.get("/stats", ...adminOnly, (_req, res) => {
   });
 });
 
-router.get("/users", ...adminOnly, (req, res) => {
+router.get("/users", ...adminOnly, async (req, res) => {
   const q = String(req.query.search || "").toLowerCase();
   const role = String(req.query.role || "");
-  let list = users;
+  let list = await listUsers();
   if (q) list = list.filter((u) => (u.name + " " + u.email).toLowerCase().includes(q));
   if (role) list = list.filter((u) => u.role === role);
   res.json({ success: true, data: list });
 });
-router.patch("/users/:id", ...adminOnly, (req, res) => {
-  const u = users.find((x) => x.id === req.params.id);
+router.patch("/users/:id", ...adminOnly, async (req, res) => {
+  const u = await userById(req.params.id);
   if (!u) return fail(res, 404, "User not found.");
   const role = req.body?.role, status = req.body?.status;
   if (role && !["admin", "manager", "customer"].includes(role)) return fail(res, 422, "Invalid role.");
   if (status && !["active", "inactive"].includes(status)) return fail(res, 422, "Invalid status.");
-  if (role) u.role = role;
-  if (status) u.status = status;
-  res.json({ success: true, message: "User updated.", data: u });
+  const patch: Partial<typeof u> = {};
+  if (role) patch.role = role;
+  if (status) patch.status = status;
+  const updated = await updateUser(u.id, patch);
+  res.json({ success: true, message: "User updated.", data: updated });
 });
-router.get("/users/:id/detail", ...adminOnly, (req, res) => {
-  const u = users.find((x) => x.id === req.params.id);
+router.get("/users/:id/detail", ...adminOnly, async (req, res) => {
+  const u = await userById(req.params.id);
   if (!u) return fail(res, 404, "User not found.");
-  res.json({
-    success: true,
-    data: {
-      user: u,
-      properties: properties.filter((p) => p.managerId === u.id),
-      bookings: bookings.filter((b) => b.customerId === u.id || b.managerId === u.id),
-      business: businesses.find((b) => b.ownerId === u.id) || null,
-    },
-  });
+  const properties = (await listProperties()).filter((p) => p.managerId === u.id);
+  const bookings = (await listBookings()).filter((b) => b.customerId === u.id || b.managerId === u.id);
+  const business = await businessByOwnerId(u.id);
+  res.json({ success: true, data: { user: u, properties, bookings, business: business || null } });
 });
-router.get("/managers", ...adminOnly, (_req, res) => {
+router.get("/managers", ...adminOnly, async (_req, res) => {
+  const users = await listUsers();
+  const businesses = await listBusinesses();
+  const properties = await listProperties();
+  const payments = await listPayments();
   res.json({
     success: true,
     data: users.filter((u) => u.role === "manager").map((m) => ({
@@ -87,26 +95,27 @@ router.get("/managers", ...adminOnly, (_req, res) => {
   });
 });
 
-// Categories CRUD \u2014 block delete when in use
-router.post("/categories", ...adminOnly, (req, res) => {
+// Categories CRUD — block delete when in use
+router.post("/categories", ...adminOnly, async (req, res) => {
   const name = String(req.body?.name || "").trim();
   if (name.length < 2) return fail(res, 422, "Category name is required.");
-  const cat = { id: "cat-" + Date.now(), name, description: String(req.body?.description || ""), image: String(req.body?.image || ""), icon: req.body?.icon };
-  categories.push(cat);
+  const cat = await createCategory({ id: "cat-" + Date.now(), name, description: String(req.body?.description || ""), image: String(req.body?.image || ""), icon: req.body?.icon });
   res.status(201).json({ success: true, data: cat });
 });
-router.patch("/categories/:id", ...adminOnly, (req, res) => {
-  const c = categories.find((x) => x.id === req.params.id);
+router.patch("/categories/:id", ...adminOnly, async (req, res) => {
+  const c = await categoryById(req.params.id);
   if (!c) return fail(res, 404, "Category not found.");
-  if (req.body?.name) c.name = String(req.body.name);
-  if (req.body?.description !== undefined) c.description = String(req.body.description);
-  if (req.body?.image !== undefined) c.image = String(req.body.image);
-  res.json({ success: true, data: c });
+  const patch: Partial<typeof c> = {};
+  if (req.body?.name) patch.name = String(req.body.name);
+  if (req.body?.description !== undefined) patch.description = String(req.body.description);
+  if (req.body?.image !== undefined) patch.image = String(req.body.image);
+  const updated = await updateCategory(c.id, patch);
+  res.json({ success: true, data: updated });
 });
-router.delete("/categories/:id", ...adminOnly, (req, res) => {
+router.delete("/categories/:id", ...adminOnly, async (req, res) => {
+  const properties = await listProperties();
   if (properties.some((p) => p.categoryId === req.params.id)) return fail(res, 409, "Category is in use by properties and cannot be deleted.");
-  const i = categories.findIndex((c) => c.id === req.params.id);
-  if (i >= 0) categories.splice(i, 1);
+  await deleteCategory(req.params.id);
   res.json({ success: true, message: "Category deleted." });
 });
 
@@ -125,69 +134,76 @@ export const propertySchema = z.object({
   houseRules: z.string().default(""), additionalInfo: z.string().default(""),
   isPublished: z.boolean().default(true),
 });
-function upsertProperty(req: AuthedRequest, id?: string) {
+async function upsertProperty(req: AuthedRequest, id?: string) {
   const parsed = propertySchema.safeParse(req.body);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message || "Invalid property." };
   const d = parsed.data;
-  const existing = id ? properties.find((p) => p.id === id) : undefined;
+  const existing = id ? await propertyById(id) : null;
   if (existing) {
     if (req.user!.role === "manager" && existing.managerId !== req.user!.id) return { error: "You can edit only your own properties." };
-    Object.assign(existing, {
+    const updated = await updateProperty(existing.id, {
       name: d.name, description: d.description, categoryId: d.categoryId, location: d.location,
       pricePerNight: d.pricePerNight, minNights: d.minNights, maxGuests: d.maxGuests,
       bedrooms: d.bedrooms, bathrooms: d.bathrooms, sizeSqft: d.sizeSqft, images: d.images,
       features: d.features as FeatureRec[], houseRules: d.houseRules, additionalInfo: d.additionalInfo,
       isPublished: d.isPublished,
     });
-    return { property: existing };
+    return { property: updated };
   }
-  const biz = businesses.find((b) => b.ownerId === req.user!.id);
-  const property = {
+  const biz = await businessByOwnerId(req.user!.id);
+  const property = await createProperty({
     id: uid("p"), slug: d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-    ...d, features: d.features as FeatureRec[], managerId: req.user!.id,
+    name: d.name, description: d.description, categoryId: d.categoryId, location: d.location,
+    pricePerNight: d.pricePerNight, minNights: d.minNights, maxGuests: d.maxGuests,
+    bedrooms: d.bedrooms, bathrooms: d.bathrooms, sizeSqft: d.sizeSqft, images: d.images,
+    features: d.features as FeatureRec[], houseRules: d.houseRules, additionalInfo: d.additionalInfo,
+    isPublished: d.isPublished, managerId: req.user!.id,
     businessName: biz?.name || "NenyaHome Partner", isArchived: false, createdAt: new Date().toISOString(),
-  };
-  properties.unshift(property);
+  });
   return { property };
 }
-router.post("/properties", requireAuth, requireRole("manager", "admin"), (req: AuthedRequest, res) => {
-  const r = upsertProperty(req);
+router.post("/properties", requireAuth, requireRole("manager", "admin"), async (req: AuthedRequest, res) => {
+  const r = await upsertProperty(req);
   if ("error" in r) return fail(res, 422, r.error as string);
   res.status(201).json({ success: true, message: "Property published.", data: r.property });
 });
-router.patch("/properties/:id", requireAuth, requireRole("manager", "admin"), (req: AuthedRequest, res) => {
-  const p = properties.find((x) => x.id === req.params.id);
+router.patch("/properties/:id", requireAuth, requireRole("manager", "admin"), async (req: AuthedRequest, res) => {
+  const p = await propertyById(req.params.id);
   if (!p) return fail(res, 404, "Property not found.");
   if (req.user!.role === "manager" && p.managerId !== req.user!.id) return fail(res, 403, "You can edit only your own properties.");
   // allow partial visibility toggle without full form
   if (req.body && Object.keys(req.body).length <= 2 && ("isPublished" in req.body || "isArchived" in req.body)) {
-    if (req.body.isPublished !== undefined) p.isPublished = Boolean(req.body.isPublished);
-    if (req.body.isArchived !== undefined) p.isArchived = Boolean(req.body.isArchived);
-    return res.json({ success: true, data: p });
+    const patch: Partial<typeof p> = {};
+    if (req.body.isPublished !== undefined) patch.isPublished = Boolean(req.body.isPublished);
+    if (req.body.isArchived !== undefined) patch.isArchived = Boolean(req.body.isArchived);
+    const updated = await updateProperty(p.id, patch);
+    return res.json({ success: true, data: updated });
   }
-  const r = upsertProperty(req, p.id);
+  const r = await upsertProperty(req, p.id);
   if ("error" in r) return fail(res, 422, r.error as string);
   res.json({ success: true, message: "Property updated.", data: r.property });
 });
-router.delete("/properties/:id", ...adminOnly, (req, res) => {
-  const p = properties.find((x) => x.id === req.params.id);
+router.delete("/properties/:id", ...adminOnly, async (req, res) => {
+  const p = await propertyById(req.params.id);
   if (!p) return fail(res, 404, "Property not found.");
-  if (bookings.some((b) => b.propertyId === p.id)) {
-    p.isArchived = true; p.isPublished = false;
-    return res.json({ success: true, message: "Property has bookings, so it was archived instead of deleted.", data: p });
+  const bookings = await listBookings({ propertyId: p.id });
+  if (bookings.length) {
+    const updated = await updateProperty(p.id, { isArchived: true, isPublished: false });
+    return res.json({ success: true, message: "Property has bookings, so it was archived instead of deleted.", data: updated });
   }
-  properties.splice(properties.indexOf(p), 1);
+  await deleteProperty(p.id);
   res.json({ success: true, message: "Property deleted." });
 });
-router.get("/properties", requireAuth, (req: AuthedRequest, res) => {
-  const list = req.user!.role === "admin" ? properties : properties.filter((p) => p.managerId === req.user!.id);
+router.get("/properties", requireAuth, async (req: AuthedRequest, res) => {
+  const all = await listProperties();
+  const list = req.user!.role === "admin" ? all : all.filter((p) => p.managerId === req.user!.id);
   res.json({ success: true, data: list });
 });
 
 // Bookings admin filters + issues + fraud flag (cancel fraudulent)
-router.get("/bookings", ...adminOnly, (req, res) => {
+router.get("/bookings", ...adminOnly, async (req, res) => {
   const q = req.query as Record<string, string>;
-  let list = [...bookings];
+  let list = await listBookings();
   if (q.search) list = list.filter((b) => b.propertyName + " " + b.customerId + " " + b.id.toLowerCase().includes(q.search.toLowerCase()));
   if (q.managerId) list = list.filter((b) => b.managerId === q.managerId);
   if (q.status) list = list.filter((b) => b.status === q.status);
@@ -196,61 +212,67 @@ router.get("/bookings", ...adminOnly, (req, res) => {
   if (q.to) list = list.filter((b) => b.checkOut <= q.to!);
   res.json({ success: true, data: list });
 });
-router.get("/issues", ...adminOnly, (_req, res) => res.json({ success: true, data: issues }));
-router.patch("/issues/:id", ...adminOnly, (req, res) => {
-  const i = issues.find((x) => x.id === req.params.id);
+router.get("/issues", ...adminOnly, async (_req, res) => res.json({ success: true, data: await listIssues() }));
+router.patch("/issues/:id", ...adminOnly, async (req, res) => {
+  const list = await listIssues();
+  const i = list.find((x) => x.id === req.params.id);
   if (!i) return fail(res, 404, "Issue not found.");
-  i.status = req.body?.status === "resolved" ? "resolved" : "open";
-  res.json({ success: true, data: i });
+  const updated = await updateIssue(i.id, { status: req.body?.status === "resolved" ? "resolved" : "open" });
+  res.json({ success: true, data: updated });
 });
-router.get("/partner-applications", ...adminOnly, (_req, res) => res.json({ success: true, data: partnerApplications }));
-router.patch("/partner-applications/:id", ...adminOnly, (req, res) => {
-  const a = partnerApplications.find((x) => x.id === req.params.id);
+router.get("/partner-applications", ...adminOnly, async (_req, res) => res.json({ success: true, data: await listPartnerApplications() }));
+router.patch("/partner-applications/:id", ...adminOnly, async (req, res) => {
+  const list = await listPartnerApplications();
+  const a = list.find((x) => x.id === req.params.id);
   if (!a) return fail(res, 404, "Application not found.");
   const status = req.body?.status;
   if (!["approved", "rejected", "pending"].includes(status)) return fail(res, 422, "Invalid status.");
-  a.status = status;
+  let updated = await updatePartnerApplication(a.id, { status });
   if (status === "approved") {
-    let mgr = users.find((u) => u.email === a.email);
+    let mgr = await userByEmail(a.email);
     if (!mgr) {
-      mgr = { id: uid("u"), name: a.ownerName, email: a.email, role: "manager", status: "active", contact: a.contact, createdAt: new Date().toISOString() };
-      users.push(mgr);
-    } else mgr.role = "manager";
+      mgr = await createUser({ id: uid("u"), name: a.ownerName, email: a.email, role: "manager", status: "active", contact: a.contact, createdAt: new Date().toISOString() });
+    } else {
+      mgr = (await updateUser(mgr.id, { role: "manager" })) || mgr;
+    }
     const bizId = uid("b");
-    businesses.push({ id: bizId, ownerId: mgr.id, name: a.businessName, description: a.description, contact: a.contact, address: a.address });
-    mgr.businessId = bizId;
+    await createBusiness({ id: bizId, ownerId: mgr.id, name: a.businessName, description: a.description, contact: a.contact, address: a.address });
+    await updateUser(mgr.id, { businessId: bizId });
   }
-  res.json({ success: true, message: "Application " + status + ".", data: a });
+  res.json({ success: true, message: "Application " + status + ".", data: updated });
 });
-router.get("/contact-messages", ...adminOnly, (_req, res) => {
-  const { contactMessages } = require("../lib/store") as typeof import("../lib/store");
-  res.json({ success: true, data: contactMessages });
+router.get("/contact-messages", ...adminOnly, async (_req, res) => {
+  res.json({ success: true, data: await listContactMessages() });
 });
-router.get("/transactions", ...adminOnly, (req, res) => {
+router.get("/transactions", ...adminOnly, async (req, res) => {
   const status = String(req.query.status || "");
+  const payments = await listPayments();
+  const bookings = await listBookings();
   let list = payments;
   if (status) list = list.filter((p) => p.status === status);
   res.json({ success: true, data: list, revenueBDT: payments.filter((p) => p.status === "paid").reduce((a, p) => a + p.amountBDT, 0), awaitingPayment: bookings.filter((b) => b.status === "completed" && b.paymentStatus !== "paid") });
 });
 
 // Site content (admin-managed images: hero, tour, story book)
-router.get("/site-content", ...adminOnly, (_req, res) => res.json({ success: true, data: siteContent }));
-router.put("/site-content", ...adminOnly, (req, res) => {
-  const merged = { ...siteContent, ...req.body };
-  setSiteContent(merged);
+router.get("/site-content", ...adminOnly, async (_req, res) => res.json({ success: true, data: await getSiteContent() }));
+router.put("/site-content", ...adminOnly, async (req, res) => {
+  const current = await getSiteContent();
+  const merged = { ...current, ...req.body };
+  await setSiteContent(merged);
   res.json({ success: true, message: "Site content updated. Refresh the home page to see new photos.", data: merged });
 });
-router.get("/notifications", ...adminOnly, (_req, res) => res.json({ success: true, data: notifications }));
+router.get("/notifications", ...adminOnly, async (_req, res) => res.json({ success: true, data: await listNotifications() }));
 
-router.post("/authorize-manager", ...adminOnly, (req, res) => {
+router.post("/authorize-manager", ...adminOnly, async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
-  const u = users.find((x) => x.email === email);
-  if (!u) return fail(res, 404, "No user with that email yet \u2014 they must register first, then you can authorize them.");
-  u.role = "manager"; u.status = "active";
-  if (!businesses.some((b) => b.ownerId === u.id)) {
-    businesses.push({ id: uid("b"), ownerId: u.id, name: String(req.body?.businessName || u.name + " Stays"), description: String(req.body?.description || ""), contact: u.contact || "", address: String(req.body?.address || "") });
+  const u = await userByEmail(email);
+  if (!u) return fail(res, 404, "No user with that email yet — they must register first, then you can authorize them.");
+  const updated = (await updateUser(u.id, { role: "manager", status: "active" })) || u;
+  const existingBiz = await businessByOwnerId(u.id);
+  if (!existingBiz) {
+    await createBusiness({ id: uid("b"), ownerId: u.id, name: String(req.body?.businessName || u.name + " Stays"), description: String(req.body?.description || ""), contact: u.contact || "", address: String(req.body?.address || "") });
   }
-  res.json({ success: true, message: u.name + " is now a Property Manager.", data: u });
+  res.json({ success: true, message: u.name + " is now a Property Manager.", data: updated });
 });
 
 export default router;

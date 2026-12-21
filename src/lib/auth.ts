@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { createHmac, timingSafeEqual } from "crypto";
-import { userById, users } from "./store";
+import { userById } from "./store";
 
 // jose is ESM-only \u2014 loaded lazily via dynamic import() so this module also
 // works when compiled to CommonJS (e.g. Vercel serverless functions, where a
@@ -68,7 +68,7 @@ export async function verifyToken(token: string) {
 }
 
 export async function signDevToken(userId: string) {
-  const u = userById(userId);
+  const u = await userById(userId);
   if (!u) throw new Error("User not found");
   const now = Math.floor(Date.now() / 1000);
   return signHs256({
@@ -86,7 +86,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     // Friendly dev fallback: x-demo-user header (local preview only, ignored if ALLOW_DEV_LOGIN unset)
     const demoId = req.headers["x-demo-user"] as string | undefined;
     if (demoId && process.env.ALLOW_DEV_LOGIN === "true") {
-      const u = users.find((x) => x.id === demoId);
+      const u = await userById(demoId);
       if (u && u.status === "active") { req.user = { id: u.id, email: u.email, role: u.role }; return next(); }
     }
     return res.status(401).json({ success: false, message: "Please log in to continue." });
@@ -94,7 +94,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
   try {
     const payload = await verifyToken(token);
     const sub = String(payload.sub || (payload as Record<string, unknown>).id || "");
-    const dbUser = userById(sub);
+    const dbUser = await userById(sub);
     const email = String((payload as Record<string, unknown>).email || dbUser?.email || "");
     const role = ((payload as Record<string, unknown>).role as Role) || dbUser?.role || "customer";
     if (dbUser && dbUser.status !== "active") return res.status(403).json({ success: false, message: "This account is deactivated. Contact NenyaHome support." });
