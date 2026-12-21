@@ -49,7 +49,7 @@ router.get("/users", ...adminOnly, (req, res) => {
   const q = String(req.query.search || "").toLowerCase();
   const role = String(req.query.role || "");
   let list = users;
-  if (q) list = list.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q));
+  if (q) list = list.filter((u) => u.name + " " + u.email.toLowerCase().includes(q));
   if (role) list = list.filter((u) => u.role === role);
   res.json({ success: true, data: list });
 });
@@ -87,11 +87,11 @@ router.get("/managers", ...adminOnly, (_req, res) => {
   });
 });
 
-// Categories CRUD — block delete when in use
+// Categories CRUD \u2014 block delete when in use
 router.post("/categories", ...adminOnly, (req, res) => {
   const name = String(req.body?.name || "").trim();
   if (name.length < 2) return fail(res, 422, "Category name is required.");
-  const cat = { id: `cat-${Date.now()}`, name, description: String(req.body?.description || ""), image: String(req.body?.image || ""), icon: req.body?.icon };
+  const cat = { id: "cat-" + Date.now(), name, description: String(req.body?.description || ""), image: String(req.body?.image || ""), icon: req.body?.icon };
   categories.push(cat);
   res.status(201).json({ success: true, data: cat });
 });
@@ -188,7 +188,7 @@ router.get("/properties", requireAuth, (req: AuthedRequest, res) => {
 router.get("/bookings", ...adminOnly, (req, res) => {
   const q = req.query as Record<string, string>;
   let list = [...bookings];
-  if (q.search) list = list.filter((b) => `${b.propertyName} ${b.customerId} ${b.id}`.toLowerCase().includes(q.search.toLowerCase()));
+  if (q.search) list = list.filter((b) => b.propertyName + " " + b.customerId + " " + b.id.toLowerCase().includes(q.search.toLowerCase()));
   if (q.managerId) list = list.filter((b) => b.managerId === q.managerId);
   if (q.status) list = list.filter((b) => b.status === q.status);
   if (q.paymentStatus) list = list.filter((b) => b.paymentStatus === q.paymentStatus);
@@ -220,7 +220,7 @@ router.patch("/partner-applications/:id", ...adminOnly, (req, res) => {
     businesses.push({ id: bizId, ownerId: mgr.id, name: a.businessName, description: a.description, contact: a.contact, address: a.address });
     mgr.businessId = bizId;
   }
-  res.json({ success: true, message: `Application ${status}.`, data: a });
+  res.json({ success: true, message: "Application " + status + ".", data: a });
 });
 router.get("/contact-messages", ...adminOnly, (_req, res) => {
   const { contactMessages } = require("../lib/store") as typeof import("../lib/store");
@@ -245,12 +245,12 @@ router.get("/notifications", ...adminOnly, (_req, res) => res.json({ success: tr
 router.post("/authorize-manager", ...adminOnly, (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const u = users.find((x) => x.email === email);
-  if (!u) return fail(res, 404, "No user with that email yet — they must register first, then you can authorize them.");
+  if (!u) return fail(res, 404, "No user with that email yet \u2014 they must register first, then you can authorize them.");
   u.role = "manager"; u.status = "active";
   if (!businesses.some((b) => b.ownerId === u.id)) {
-    businesses.push({ id: uid("b"), ownerId: u.id, name: String(req.body?.businessName || `${u.name} Stays`), description: String(req.body?.description || ""), contact: u.contact || "", address: String(req.body?.address || "") });
+    businesses.push({ id: uid("b"), ownerId: u.id, name: String(req.body?.businessName || u.name + " Stays"), description: String(req.body?.description || ""), contact: u.contact || "", address: String(req.body?.address || "") });
   }
-  res.json({ success: true, message: `${u.name} is now a Property Manager.`, data: u });
+  res.json({ success: true, message: u.name + " is now a Property Manager.", data: u });
 });
 
 export default router;

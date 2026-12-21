@@ -29,7 +29,7 @@ export const setSiteContent = (v: typeof siteContentSeed) => { siteContent = v; 
 
 export const addPayment = (p: PaymentRec) => { payments.push(p); };
 export const uid = (prefix: string) =>
-  `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  prefix + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
 export const nowIso = () => new Date().toISOString();
 
 export function notify(userId: string, title: string, message: string, type: string) {

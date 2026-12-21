@@ -3,7 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { properties } from "../lib/store";
 
 const router = Router();
-const limiter = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, legacyHeaders: false, message: { success: false, message: "NenyaHome Assistant is thinking too fast — please wait a moment and retry." } });
+const limiter = rateLimit({ windowMs: 60_000, limit: 15, standardHeaders: true, legacyHeaders: false, message: { success: false, message: "NenyaHome Assistant is thinking too fast \u2014 please wait a moment and retry." } });
 
 export interface ParsedNeeds { guests: number | null; nights: number | null; budgetBDT: number | null; perNightBDT: number | null; location: string | null }
 
@@ -49,11 +49,11 @@ async function askGemini(userMessage: string, realData: unknown): Promise<string
     "REAL PROPERTY DATA:",
     JSON.stringify(realData),
     "",
-    `Visitor said: "${userMessage}"`,
+    "Visitor said: \"" + userMessage + "\"",
   ].join("\n");
   try {
     const r = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent",
       {
         method: "POST",
         headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
@@ -74,7 +74,7 @@ router.post("/chat", limiter, async (req, res) => {
   const published = properties.filter((p) => p.isPublished && !p.isArchived);
   const realData = (matches.length ? matches : published.slice(0, 6)).map((p) => ({
     id: p.id, name: p.name, location: p.location, pricePerNightBDT: p.pricePerNight,
-    maxGuests: p.maxGuests, minNights: p.minNights, bedrooms: p.bedrooms, link: `/properties/${p.id}`,
+    maxGuests: p.maxGuests, minNights: p.minNights, bedrooms: p.bedrooms, link: "/properties/" + p.id,
   }));
   const gemini = await askGemini(message, realData);
   if (gemini) {
@@ -83,17 +83,17 @@ router.post("/chat", limiter, async (req, res) => {
   // Deterministic fallback (also the exact evaluated test):
   // "Family of 5, 3 nights, budget 30,000 BDT" -> capacity>=5, <=10,000/night, min stay<=3
   const bits: string[] = [];
-  if (needs.guests) bits.push(`for ${needs.guests} guests`);
-  if (needs.nights) bits.push(`${needs.nights} night(s)`);
-  if (needs.budgetBDT) bits.push(`budget ৳${needs.budgetBDT.toLocaleString()} BDT total` + (needs.perNightBDT ? ` (≈৳${needs.perNightBDT.toLocaleString()}/night)` : ""));
-  if (needs.location) bits.push(`in ${needs.location}`);
+  if (needs.guests) bits.push("for " + needs.guests + " guests");
+  if (needs.nights) bits.push(needs.nights + " night(s)");
+  if (needs.budgetBDT) bits.push("budget \u09f3" + needs.budgetBDT.toLocaleString() + " BDT total" + (needs.perNightBDT ? " (\u2248\u09f3" + needs.perNightBDT.toLocaleString() + "/night)" : ""));
+  if (needs.location) bits.push("in " + needs.location);
   let reply: string;
   if (matches.length) {
-    const list = matches.slice(0, 3).map((p) => `• ${p.name} — ${p.location}, ৳${p.pricePerNight.toLocaleString()} BDT/night, sleeps ${p.maxGuests}, min ${p.minNights} night(s). Details: /properties/${p.id}`).join("\n");
-    reply = `I searched our live published homes for ${bits.join(", ") || "your stay"}. Here are real matches:\n${list}\nPrices are fixed — total = nightly price × nights, calculated for you at booking. Payment is due only after your stay is completed. Shall I open one of these for you?`;
+    const list = matches.slice(0, 3).map((p) => "\u2022 " + p.name + " \u2014 " + p.location + ", \u09f3" + p.pricePerNight.toLocaleString() + " BDT/night, sleeps " + p.maxGuests + ", min " + p.minNights + " night(s). Details: /properties/" + p.id).join("\n");
+    reply = "I searched our live published homes for " + (bits.join(", ") || "your stay") + ". Here are real matches:\n" + list + "\nPrices are fixed \u2014 total = nightly price \u00d7 nights, calculated for you at booking. Payment is due only after your stay is completed. Shall I open one of these for you?";
   } else {
     const closest = [...published].sort((a, b) => a.pricePerNight - b.pricePerNight)[0];
-    reply = `I could not find a published NenyaHome that matches ${bits.join(", ") || "exactly"} — I will not invent one. The closest real option is ${closest.name} in ${closest.location} at ৳${closest.pricePerNight.toLocaleString()} BDT/night (sleeps ${closest.maxGuests}): /properties/${closest.id}. Adjusting budget, guests or dates slightly may unlock more homes.`;
+    reply = "I could not find a published NenyaHome that matches " + (bits.join(", ") || "exactly") + " \u2014 I will not invent one. The closest real option is " + closest.name + " in " + closest.location + " at \u09f3" + closest.pricePerNight.toLocaleString() + " BDT/night (sleeps " + closest.maxGuests + "): /properties/" + closest.id + ". Adjusting budget, guests or dates slightly may unlock more homes.";
   }
   res.json({ success: true, data: { reply, matches, needs, source: "rules" } });
 });

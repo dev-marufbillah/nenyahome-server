@@ -24,7 +24,7 @@ app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
     if (allowed.includes(origin) || /\.e2b\.app$/.test(new URL(origin).hostname) || /vercel\.app$/.test(new URL(origin).hostname)) return cb(null, true);
-    return cb(new Error(`CORS blocked for ${origin}`));
+    return cb(new Error("CORS blocked for " + origin));
   },
   credentials: true,
 }));
@@ -42,7 +42,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/admin", adminRoutes);
 
 // Local/dev login: issues the same HS256 JWT Express verifies. Disabled unless ALLOW_DEV_LOGIN=true.
-// Production uses Better Auth (in the Next app) + JWKS verification — see README.
+// Production uses Better Auth (in the Next app) + JWKS verification \u2014 see README.
 app.post("/api/auth/dev-login", async (req, res) => {
   if (process.env.ALLOW_DEV_LOGIN !== "true") {
     return res.status(404).json({ success: false, message: "Dev login is disabled. Use Better Auth login." });
@@ -55,7 +55,7 @@ app.post("/api/auth/dev-login", async (req, res) => {
   res.json({ success: true, data: { token, user: u } });
 });
 
-// Central error handler — consistent JSON errors, no stack leaks in production
+// Central error handler \u2014 consistent JSON errors, no stack leaks in production
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error("[NenyaHome server error]", err.message);
   const status = /CORS blocked/.test(err.message) ? 403 : 500;
@@ -68,6 +68,6 @@ export default app;
 if (typeof require !== "undefined" && require.main === module) {
   const port = Number(process.env.PORT || 4000);
   connectDb().then(() => {
-    app.listen(port, "0.0.0.0", () => console.log(`[NenyaHome] Server listening on http://0.0.0.0:${port} (CORS: ${allowed.join(", ")})`));
+    app.listen(port, "0.0.0.0", () => console.log("[NenyaHome] Server listening on http://0.0.0.0:" + port + " (CORS: " + allowed.join(", ") + ")"));
   });
 }

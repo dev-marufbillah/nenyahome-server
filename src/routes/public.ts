@@ -18,7 +18,7 @@ router.get("/properties", (req, res) => {
   if (q.featured === "true") list = list.filter((p) => p.featured);
   if (q.search) {
     const s = q.search.toLowerCase();
-    list = list.filter((p) => `${p.name} ${p.location} ${p.description}`.toLowerCase().includes(s));
+    list = list.filter((p) => p.name + " " + p.location + " " + p.description.toLowerCase().includes(s));
   }
   if (q.category) {
     const catQ = q.category;
@@ -74,14 +74,14 @@ const contactSchema = z.object({
   email: z.string().email("Please enter a valid email."),
   subject: z.string().min(3, "Please add a subject."),
   message: z.string().min(10, "Message must be at least 10 characters."),
-  company: z.string().optional(), // honeypot — real users leave this empty
+  company: z.string().optional(), // honeypot \u2014 real users leave this empty
 });
 router.post("/contact", contactLimiter, (req, res) => {
   if (req.body?.company) return res.json({ success: true, data: { received: true } }); // silently drop bots
   const parsed = contactSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, 422, parsed.error.issues[0]?.message || "Please fix the form.");
   contactMessages.unshift({ id: uid("cm"), ...parsed.data, company: undefined as never, createdAt: new Date().toISOString() } as never);
-  notifications.unshift({ id: uid("ntf"), userId: "u-admin", title: "New contact message", message: `${parsed.data.name}: ${parsed.data.subject}`, type: "contact", isRead: false, createdAt: new Date().toISOString() });
+  notifications.unshift({ id: uid("ntf"), userId: "u-admin", title: "New contact message", message: parsed.data.name + ": " + parsed.data.subject, type: "contact", isRead: false, createdAt: new Date().toISOString() });
   res.status(201).json({ success: true, message: "Message sent. We usually reply within one working day." });
 });
 

@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { userById, users } from "./store";
 
-// jose is ESM-only — loaded lazily via dynamic import() so this module also
+// jose is ESM-only \u2014 loaded lazily via dynamic import() so this module also
 // works when compiled to CommonJS (e.g. Vercel serverless functions, where a
 // static require("jose") throws ERR_REQUIRE_ESM).
 type JoseMod = typeof import("jose");
@@ -30,7 +30,7 @@ export async function verifyToken(token: string) {
   if (process.env.BETTER_AUTH_URL && !process.env.BETTER_AUTH_URL.includes("localhost")) {
     try {
       const base = process.env.BETTER_AUTH_URL.replace(/\/$/, "");
-      remoteJwks ??= jose.createRemoteJWKSet(new URL(`${base}/api/auth/jwks`));
+      remoteJwks ??= jose.createRemoteJWKSet(new URL(base + "/api/auth/jwks"));
       const { payload } = await jose.jwtVerify(token, remoteJwks, { issuer, audience });
       return payload;
     } catch { /* fall through to HS256 */ }

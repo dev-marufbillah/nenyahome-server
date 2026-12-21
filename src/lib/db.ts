@@ -6,7 +6,7 @@ let connected = false;
 export async function connectDb(): Promise<{ connected: boolean; mode: string }> {
   const uri = process.env.MONGODB_URI;
   if (!uri || uri.includes("<user>")) {
-    console.log("[NenyaHome] MONGODB_URI not set — using seeded in-memory store (local/demo mode).");
+    console.log("[NenyaHome] MONGODB_URI not set \u2014 using seeded in-memory store (local/demo mode).");
     return { connected: false, mode: "memory-seed" };
   }
   if (connected) return { connected: true, mode: "mongodb" };

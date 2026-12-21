@@ -29,8 +29,8 @@ router.post("/", requireAuth, (req: AuthedRequest, res) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   if (ci < today) return fail(res, 422, "Check-in date cannot be in the past.");
   const nights = Math.round((co.getTime() - ci.getTime()) / 86400000);
-  if (nights < property.minNights) return fail(res, 422, `This home needs a minimum stay of ${property.minNights} night(s).`);
-  if (guests > property.maxGuests) return fail(res, 422, `This home sleeps maximum ${property.maxGuests} guests.`);
+  if (nights < property.minNights) return fail(res, 422, "This home needs a minimum stay of " + property.minNights + " night(s).");
+  if (guests > property.maxGuests) return fail(res, 422, "This home sleeps maximum " + property.maxGuests + " guests.");
   const clash = bookings.some((b) => b.propertyId === property.id && ["confirmed", "preparation", "in_progress"].includes(b.status) && overlaps(b, checkIn, checkOut));
   if (clash) return fail(res, 409, "These dates are already confirmed for this property. Please choose other dates.");
   const total = property.pricePerNight * nights; // server-only calculation
@@ -42,8 +42,8 @@ router.post("/", requireAuth, (req: AuthedRequest, res) => {
     status: "pending", paymentStatus: "unpaid", createdAt: new Date().toISOString(),
   };
   bookings.unshift(booking);
-  notify(property.managerId, "New booking request", `${userById(req.user!.id)?.name || "A customer"} requested ${property.name} (${nights} night(s), ৳${total.toLocaleString()}).`, "booking_created");
-  notify(req.user!.id, "Quotation ready", `Your quotation for ${property.name} is ready: ৳${total.toLocaleString()} total. Waiting for manager confirmation. Payment is due only after your stay.`, "quotation_ready");
+  notify(property.managerId, "New booking request", (userById(req.user!.id)?.name || "A customer") + " requested " + property.name + " (" + nights + " night(s), \u09f3" + total.toLocaleString() + ").", "booking_created");
+  notify(req.user!.id, "Quotation ready", "Your quotation for " + property.name + " is ready: \u09f3" + total.toLocaleString() + " total. Waiting for manager confirmation. Payment is due only after your stay.", "quotation_ready");
   res.status(201).json({ success: true, message: "Booking request submitted. The manager will confirm shortly.", data: booking });
 });
 
@@ -66,13 +66,13 @@ router.get("/:id", requireAuth, (req: AuthedRequest, res) => {
   res.json({ success: true, data: { ...b, review: reviews.find((r) => r.bookingId === b.id) || null, property: properties.find((p) => p.id === b.propertyId) || null } });
 });
 
-// Manager accept/reject + stay progression, customer cancel — server-enforced transitions
+// Manager accept/reject + stay progression, customer cancel \u2014 server-enforced transitions
 router.patch("/:id/status", requireAuth, (req: AuthedRequest, res) => {
   const b = bookings.find((x) => x.id === req.params.id);
   if (!b) return fail(res, 404, "Booking not found.");
   const to = String(req.body?.status || "") as BookingStatus;
   const allowedNext = BOOKING_TRANSITIONS[b.status] || [];
-  if (!allowedNext.includes(to)) return fail(res, 409, `Cannot move a ${b.status.replace("_", " ")} booking to ${to.replace("_", " ")}.`);
+  if (!allowedNext.includes(to)) return fail(res, 409, "Cannot move a " + b.status.replace("_", " ") + " booking to " + to.replace("_", " ") + ".");
   const isManager = b.managerId === req.user!.id || req.user!.role === "admin";
   const isOwner = b.customerId === req.user!.id;
   const managerOnly: BookingStatus[] = ["confirmed", "rejected", "preparation", "in_progress", "completed"];
@@ -83,10 +83,10 @@ router.patch("/:id/status", requireAuth, (req: AuthedRequest, res) => {
     if (clash) return fail(res, 409, "These dates were just confirmed by another booking.");
   }
   b.status = to;
-  const titles: Record<string, string> = { confirmed: "Booking confirmed", rejected: "Booking rejected", preparation: "Stay in preparation", in_progress: "Guest checked in", completed: "Stay completed — payment due", cancelled: "Booking cancelled" };
-  notify(b.customerId, titles[to] || "Booking updated", `${b.propertyName}: status is now ${to.replace("_", " ")}.`, `booking_${to}`);
-  notify(b.managerId, "Booking update", `${b.propertyName} (${b.id}) is now ${to.replace("_", " ")}.`, `booking_${to}`);
-  res.json({ success: true, message: `Booking ${to.replace("_", " ")}.`, data: b });
+  const titles: Record<string, string> = { confirmed: "Booking confirmed", rejected: "Booking rejected", preparation: "Stay in preparation", in_progress: "Guest checked in", completed: "Stay completed \u2014 payment due", cancelled: "Booking cancelled" };
+  notify(b.customerId, titles[to] || "Booking updated", b.propertyName + ": status is now " + to.replace("_", " ") + ".", "booking_" + to);
+  notify(b.managerId, "Booking update", b.propertyName + " (" + b.id + ") is now " + to.replace("_", " ") + ".", "booking_" + to);
+  res.json({ success: true, message: "Booking " + to.replace("_", " ") + ".", data: b });
 });
 
 const reviewSchema = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().min(3).max(600) });
@@ -110,7 +110,7 @@ router.post("/:id/report", requireAuth, (req: AuthedRequest, res) => {
   if (description.length < 5) return fail(res, 422, "Please describe the issue briefly.");
   const issue = { id: uid("is"), bookingId: b.id, reporterId: req.user!.id, description, status: "open" as const, createdAt: new Date().toISOString() };
   issues.unshift(issue);
-  notify("u-admin", "Issue reported", `Booking ${b.id} (${b.propertyName}): ${description.slice(0, 80)}`, "issue");
+  notify("u-admin", "Issue reported", "Booking " + b.id + " (" + b.propertyName + "): " + description.slice(0, 80), "issue");
   res.status(201).json({ success: true, message: "Issue reported. Our team will look into it.", data: issue });
 });
 

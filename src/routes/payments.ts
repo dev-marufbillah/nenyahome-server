@@ -25,8 +25,8 @@ function markPaid(txnId: string, sessionId?: string) {
   const b = bookings.find((x) => x.id === bookingId);
   if (b) {
     b.paymentStatus = "paid";
-    notify(b.customerId, "Payment successful", `Payment of ৳${b.total.toLocaleString()} for ${b.propertyName} is confirmed. Test mode — no real money moved.`, "payment_success");
-    notify(b.managerId, "Revenue received", `${b.total.toLocaleString()} BDT received for ${b.propertyName} (test mode).`, "payment_success");
+    notify(b.customerId, "Payment successful", "Payment of \u09f3" + b.total.toLocaleString() + " for " + b.propertyName + " is confirmed. Test mode \u2014 no real money moved.", "payment_success");
+    notify(b.managerId, "Revenue received", b.total.toLocaleString() + " BDT received for " + b.propertyName + " (test mode).", "payment_success");
   }
   return b;
 }
@@ -39,10 +39,10 @@ router.post("/create-session", requireAuth, async (req: AuthedRequest, res) => {
   if (b.customerId !== req.user!.id) return fail(res, 403, "Only the booking owner can pay for this stay.");
   if (b.status !== "completed") return fail(res, 422, "Payment opens only after your stay is completed. Enjoy first, pay later.");
   if (b.paymentStatus === "paid") return fail(res, 409, "This booking is already paid.");
-  const txnId = `txn_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const txnId = "txn_" + Date.now() + "_" + Math.random().toString(36).slice(2, 9);
   const cents = bdtToUsdCents(b.total);
   const rec: PaymentRec = {
-    id: `pay_${Date.now()}`, txnId, bookingId: b.id, customerId: b.customerId, managerId: b.managerId,
+    id: "pay_" + Date.now(), txnId, bookingId: b.id, customerId: b.customerId, managerId: b.managerId,
     amountBDT: b.total, amountUSDcents: cents, currency: "USD", method: "card",
     status: "pending", gateway: stripe ? "stripe-test" : "mock-test", createdAt: new Date().toISOString(),
   };
@@ -52,13 +52,13 @@ router.post("/create-session", requireAuth, async (req: AuthedRequest, res) => {
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
         payment_method_types: ["card"],
-        success_url: `${clientUrl()}/dashboard/customer/payments/success?bookingId=${b.id}&txn=${txnId}&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${clientUrl()}/dashboard/customer/payments/cancelled?bookingId=${b.id}&txn=${txnId}`,
+        success_url: clientUrl() + "/dashboard/customer/payments/success?bookingId=" + b.id + "&txn=" + txnId + "&session_id={CHECKOUT_SESSION_ID}",
+        cancel_url: clientUrl() + "/dashboard/customer/payments/cancelled?bookingId=" + b.id + "&txn=" + txnId,
         line_items: [{
           quantity: 1,
           price_data: {
             currency: "usd", unit_amount: cents,
-            product_data: { name: `NenyaHome stay — ${b.propertyName}`, description: `${b.nights} night(s) • ৳${b.total.toLocaleString()} BDT shown in USD for Stripe test (120 BDT = 1 USD)` },
+            product_data: { name: "NenyaHome stay \u2014 " + b.propertyName, description: b.nights + " night(s) \u2022 \u09f3" + b.total.toLocaleString() + " BDT shown in USD for Stripe test (120 BDT = 1 USD)" },
           },
         }],
         metadata: { bookingId: b.id, txnId },
@@ -68,15 +68,15 @@ router.post("/create-session", requireAuth, async (req: AuthedRequest, res) => {
     }
   } catch (e) {
     rec.status = "failed";
-    return fail(res, 502, `Payment gateway error: ${(e as Error).message}`);
+    return fail(res, 502, "Payment gateway error: " + (e as Error).message);
   }
   // No Stripe key configured: clearly-labelled mock test checkout (local/demo only)
-  const mockSession = `mock_${txnId}`;
+  const mockSession = "mock_" + txnId;
   rec.sessionId = mockSession;
   return res.json({
     success: true,
     data: {
-      url: `${clientUrl()}/dashboard/customer/payments/success?bookingId=${b.id}&txn=${txnId}&session_id=${mockSession}&mock=1`,
+      url: clientUrl() + "/dashboard/customer/payments/success?bookingId=" + b.id + "&txn=" + txnId + "&session_id=" + mockSession + "&mock=1",
       txnId, mock: true, amountBDT: b.total, amountUSDcents: cents,
     },
   });
@@ -98,22 +98,22 @@ router.post("/verify", requireAuth, async (req: AuthedRequest, res) => {
         && session.metadata?.txnId === txnId
         && session.amount_total === pay.amountUSDcents;
       if (!ok) return fail(res, 422, "Payment could not be verified with Stripe yet.");
-    } catch (e) { return fail(res, 502, `Stripe verification failed: ${(e as Error).message}`); }
+    } catch (e) { return fail(res, 502, "Stripe verification failed: " + (e as Error).message); }
   } else if (!String(sessionId || "").startsWith("mock_")) {
     return fail(res, 422, "Invalid payment session.");
   }
   const updated = markPaid(txnId, sessionId);
-  res.json({ success: true, message: "Payment verified. Thank you — enjoy NenyaHome!", data: updated });
+  res.json({ success: true, message: "Payment verified. Thank you \u2014 enjoy NenyaHome!", data: updated });
 });
 
-// Stripe webhook — registered in index.ts with express.raw() before json parsing
+// Stripe webhook \u2014 registered in index.ts with express.raw() before json parsing
 export async function stripeWebhook(req: import("express").Request, res: import("express").Response) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
   if (!stripe || !secret) return res.status(200).json({ received: true, note: "webhook not configured (test/mock mode)" });
   const sig = req.headers["stripe-signature"] as string;
   let event: Stripe.Event;
   try { event = stripe.webhooks.constructEvent(req.body as Buffer, sig, secret); }
-  catch (e) { return res.status(400).json({ success: false, message: `Webhook signature failed: ${(e as Error).message}` }); }
+  catch (e) { return res.status(400).json({ success: false, message: "Webhook signature failed: " + (e as Error).message }); }
   if (event.type === "checkout.session.completed") {
     const s = event.data.object as Stripe.Checkout.Session;
     const txnId = s.metadata?.txnId || "";
@@ -137,7 +137,7 @@ router.post("/:txnId/refund", requireAuth, requireRole("admin"), (req, res) => {
   if (pay.status !== "paid") return fail(res, 422, "Only paid transactions can be refunded.");
   pay.status = "refunded";
   const b = bookings.find((x) => x.id === pay.bookingId);
-  if (b) { b.paymentStatus = "refunded"; notify(b.customerId, "Refund recorded", `Refund for ${b.propertyName} recorded by NenyaHome admin (test mode).`, "refund"); }
+  if (b) { b.paymentStatus = "refunded"; notify(b.customerId, "Refund recorded", "Refund for " + b.propertyName + " recorded by NenyaHome admin (test mode).", "refund"); }
   res.json({ success: true, message: "Refund recorded.", data: pay });
 });
 
