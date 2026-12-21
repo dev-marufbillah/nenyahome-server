@@ -1,7 +1,8 @@
+import mongoose from "mongoose";
 import { connectDb } from "./db";
 import {
   seedBookings, seedBusinesses, seedCategories, seedNotifications,
-  seedProperties, seedReviews, seedUsers, siteContentSeed,
+  seedProperties, seedReviews, siteContentSeed,
 } from "./seed";
 import type {
   BookingRec, BusinessRec, CategoryRec, ContactMessageRec, IssueRec,
@@ -50,7 +51,6 @@ const seedPartnerApplications: PartnerApplicationRec[] = [
 
 async function seedIfEmpty(): Promise<void> {
   const jobs: Array<[Promise<number>, () => Promise<unknown>]> = [
-    [UserModel.countDocuments(), async () => { if (await UserModel.countDocuments() === 0) await UserModel.insertMany(seedUsers); }],
     [BusinessModel.countDocuments(), async () => { if (await BusinessModel.countDocuments() === 0) await BusinessModel.insertMany(seedBusinesses); }],
     [CategoryModel.countDocuments(), async () => { if (await CategoryModel.countDocuments() === 0) await CategoryModel.insertMany(seedCategories); }],
     [PropertyModel.countDocuments(), async () => { if (await PropertyModel.countDocuments() === 0) await PropertyModel.insertMany(seedProperties.map((p) => ({ ...p }))); }],
@@ -76,25 +76,82 @@ export function ensureReady(): Promise<void> {
   return readyPromise;
 }
 
-/* ---------------- users ---------------- */
+/* ---------------- users ----------------
+ * Real accounts live in Better Auth's "user" collection (same MongoDB).
+ * The app "users" collection only holds legacy profiles created by admin
+ * actions (e.g. partner approvals). Reads merge both sources. */
+type BaDoc = Record<string, unknown>;
+async function baUserRawById(id: string): Promise<BaDoc | null> {
+  try {
+    const db = mongoose.connection.db; if (!db) return null;
+    let oid: mongoose.Types.ObjectId | null = null;
+    try { oid = new mongoose.Types.ObjectId(id); } catch { oid = null; }
+    const doc = oid ? await db.collection("user").findOne({ _id: oid }) : await db.collection("user").findOne({ _id: id } as never);
+    return (doc as BaDoc) || null;
+  } catch { return null; }
+}
+function baToUserRec(d: BaDoc): UserRec {
+  const role = (["admin", "manager", "customer"].includes(String(d.role)) ? String(d.role) : "customer") as UserRec["role"];
+  return {
+    id: String(d._id),
+    name: typeof d.name === "string" ? d.name : "",
+    email: typeof d.email === "string" ? d.email : "",
+    role,
+    status: d.status === "inactive" || d.banned === true ? "inactive" : "active",
+    contact: typeof d.contact === "string" ? d.contact : "",
+    ...(typeof d.businessId === "string" && d.businessId ? { businessId: d.businessId } : {}),
+    ...(typeof d.image === "string" && d.image ? { image: d.image } : {}),
+    createdAt: d.createdAt instanceof Date ? d.createdAt.toISOString() : String(d.createdAt || ""),
+  } as UserRec;
+}
 export async function listUsers(): Promise<UserRec[]> {
-  return cleanList<UserRec>(await UserModel.find().sort({ _id: 1 }).lean());
+  const legacy = cleanList<UserRec>(await UserModel.find().sort({ _id: 1 }).lean());
+  let ba: UserRec[] = [];
+  try {
+    const db = mongoose.connection.db;
+    if (db) ba = (await db.collection("user").find({}).sort({ _id: 1 }).toArray()).map((d) => baToUserRec(d as BaDoc));
+  } catch { ba = []; }
+  const seen = new Set<string>();
+  return [...ba, ...legacy].filter((u) => {
+    const key = u.email.toLowerCase();
+    if (seen.has(u.id) || seen.has(key)) return false;
+    seen.add(u.id); seen.add(key); return true;
+  });
 }
 export async function userById(id?: string | string[]): Promise<UserRec | null> {
   const v = sid(id); if (!v) return null;
   const doc = await UserModel.findOne({ id: v }).lean();
-  return doc ? clean<UserRec>(doc) : null;
+  if (doc) return clean<UserRec>(doc);
+  const ba = await baUserRawById(v);
+  return ba ? baToUserRec(ba) : null;
 }
 export async function userByEmail(email: string): Promise<UserRec | null> {
-  const doc = await UserModel.findOne({ email: email.trim().toLowerCase() }).lean();
-  return doc ? clean<UserRec>(doc) : null;
+  const cleanEmail = email.trim().toLowerCase();
+  const doc = await UserModel.findOne({ email: cleanEmail }).lean();
+  if (doc) return clean<UserRec>(doc);
+  try {
+    const db = mongoose.connection.db;
+    if (!db) return null;
+    const ba = await db.collection("user").findOne({ email: cleanEmail });
+    return ba ? baToUserRec(ba as BaDoc) : null;
+  } catch { return null; }
 }
 export async function createUser(u: UserRec): Promise<UserRec> {
   return clean<UserRec>(await UserModel.create({ ...u }));
 }
 export async function updateUser(id: string, patch: Partial<UserRec>): Promise<UserRec | null> {
   const doc = await UserModel.findOneAndUpdate({ id }, { $set: patch }, { new: true }).lean();
-  return doc ? clean<UserRec>(doc) : null;
+  if (doc) return clean<UserRec>(doc);
+  try {
+    const db = mongoose.connection.db;
+    if (!db) return null;
+    let oid: mongoose.Types.ObjectId | null = null;
+    try { oid = new mongoose.Types.ObjectId(id); } catch { oid = null; }
+    const filter = oid ? { _id: oid } : ({ _id: id } as never);
+    await db.collection("user").updateOne(filter, { $set: { ...patch, updatedAt: new Date() } });
+    const ba = await baUserRawById(id);
+    return ba ? baToUserRec(ba) : null;
+  } catch { return null; }
 }
 
 /* ---------------- businesses ---------------- */

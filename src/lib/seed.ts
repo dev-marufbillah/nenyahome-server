@@ -28,12 +28,6 @@ export const U = {
   apt2: "photo-1502672260266-1c1ef2d93688",
 };
 
-export const seedUsers: UserRec[] = [
-  { id: "u-admin", name: "NenyaHome Admin", email: "admin@nenyahome.com", role: "admin", status: "active", contact: "+8801700000001", createdAt: "2026-01-05T09:00:00.000Z" },
-  { id: "u-manager-1", name: "Arif Rahman", email: "manager@nenyahome.com", role: "manager", status: "active", contact: "+8801700000002", businessId: "b-1", createdAt: "2026-01-06T09:00:00.000Z" },
-  { id: "u-manager-2", name: "Sharmin Akter", email: "manager2@nenyahome.com", role: "manager", status: "active", contact: "+8801700000003", businessId: "b-2", createdAt: "2026-01-08T09:00:00.000Z" },
-  { id: "u-customer", name: "Demo Customer", email: "customer@nenyahome.com", role: "customer", status: "active", contact: "+8801700000004", createdAt: "2026-01-10T09:00:00.000Z" },
-];
 
 export const seedBusinesses: BusinessRec[] = [
   { id: "b-1", ownerId: "u-manager-1", name: "Skyline Stays Ltd", description: "Verified property manager for premium city homes and villas in Dhaka and Chattogram.", contact: "+8801700000002", address: "House 12, Road 5, Gulshan-1, Dhaka 1212", image: img(U.modernHouse, 800) },

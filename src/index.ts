@@ -11,8 +11,7 @@ import bookingRoutes from "./routes/bookings";
 import paymentRoutes, { stripeWebhook } from "./routes/payments";
 import aiRoutes from "./routes/ai";
 import adminRoutes from "./routes/admin";
-import { signDevToken } from "./lib/auth";
-import { ensureReady, userByEmail } from "./lib/store";
+import { ensureReady } from "./lib/store";
 
 const app = express();
 app.set("trust proxy", 1);
@@ -47,31 +46,6 @@ app.use("/api/payments", paymentRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/admin", adminRoutes);
 
-// Local/dev login: issues the same HS256 JWT Express verifies. Disabled unless ALLOW_DEV_LOGIN=true.
-// Production uses Better Auth (in the Next app) + JWKS verification \u2014 see README.
-app.post("/api/auth/dev-login", async (req, res) => {
-  if (process.env.ALLOW_DEV_LOGIN !== "true") {
-    return res.status(404).json({ success: false, message: "Dev login is disabled. Use Better Auth login." });
-  }
-  const email = String(req.body?.email || "").trim().toLowerCase();
-  const u = await userByEmail(email);
-  if (!u) return res.status(404).json({ success: false, message: "No seeded user with that email." });
-  if (u.status !== "active") return res.status(403).json({ success: false, message: "Account deactivated." });
-  // Seeded demo accounts must present their correct password — a wrong
-  // password must never receive a token.
-  const DEMO_PASSWORDS: Record<string, string> = {
-    "admin@nenyahome.com": "Admin#123",
-    "manager@nenyahome.com": "Manager#123",
-    "manager2@nenyahome.com": "Manager#123",
-    "customer@nenyahome.com": "Customer#123",
-  };
-  const expectedPassword = DEMO_PASSWORDS[email];
-  if (expectedPassword && String(req.body?.password || "") !== expectedPassword) {
-    return res.status(401).json({ success: false, message: "Invalid email or password." });
-  }
-  const token = await signDevToken(u.id);
-  res.json({ success: true, data: { token, user: u } });
-});
 
 // Central error handler \u2014 consistent JSON errors, no stack leaks in production
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

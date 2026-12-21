@@ -45,16 +45,17 @@ router.post("/create-session", requireAuth, async (req: AuthedRequest, res) => {
   if (b.customerId !== req.user!.id) return fail(res, 403, "Only the booking owner can pay for this stay.");
   if (b.status !== "completed") return fail(res, 422, "Payment opens only after your stay is completed. Enjoy first, pay later.");
   if (b.paymentStatus === "paid") return fail(res, 409, "This booking is already paid.");
+  if (!stripe) return fail(res, 503, "Payments are not configured on the server.");
   const txnId = "txn_" + Date.now() + "_" + Math.random().toString(36).slice(2, 9);
   const cents = bdtToUsdCents(b.total);
   const rec: PaymentRec = {
     id: "pay_" + Date.now(), txnId, bookingId: b.id, customerId: b.customerId, managerId: b.managerId,
     amountBDT: b.total, amountUSDcents: cents, currency: "USD", method: "card",
-    status: "pending", gateway: stripe ? "stripe-test" : "mock-test", createdAt: new Date().toISOString(),
+    status: "pending", gateway: "stripe-test", createdAt: new Date().toISOString(),
   };
   await createPayment(rec); // every attempt stored, unique txnId
   try {
-    if (stripe) {
+    {
       const session = await stripe.checkout.sessions.create({
         mode: "payment",
         payment_method_types: ["card"],
@@ -70,22 +71,12 @@ router.post("/create-session", requireAuth, async (req: AuthedRequest, res) => {
         metadata: { bookingId: b.id, txnId },
       });
       await updatePaymentByTxnId(txnId, { sessionId: session.id });
-      return res.json({ success: true, data: { url: session.url, txnId, mock: false, amountBDT: b.total, amountUSDcents: cents } });
+      return res.json({ success: true, data: { url: session.url, txnId, amountBDT: b.total, amountUSDcents: cents } });
     }
   } catch (e) {
     await updatePaymentByTxnId(txnId, { status: "failed" });
     return fail(res, 502, "Payment gateway error: " + (e as Error).message);
   }
-  // No Stripe key configured: clearly-labelled mock test checkout (local/demo only)
-  const mockSession = "mock_" + txnId;
-  await updatePaymentByTxnId(txnId, { sessionId: mockSession });
-  return res.json({
-    success: true,
-    data: {
-      url: clientUrl() + "/dashboard/customer/payments/success?bookingId=" + b.id + "&txn=" + txnId + "&session_id=" + mockSession + "&mock=1",
-      txnId, mock: true, amountBDT: b.total, amountUSDcents: cents,
-    },
-  });
 });
 
 router.post("/verify", requireAuth, async (req: AuthedRequest, res) => {
@@ -96,18 +87,16 @@ router.post("/verify", requireAuth, async (req: AuthedRequest, res) => {
   if (!b) return fail(res, 404, "Booking not found.");
   if (b.customerId !== req.user!.id) return fail(res, 403, "Only the booking owner can verify this payment.");
   if (b.paymentStatus === "paid") return res.json({ success: true, message: "Already paid (idempotent).", data: b });
-  if (stripe && sessionId && !String(sessionId).startsWith("mock_")) {
-    try {
-      const session = await stripe.checkout.sessions.retrieve(String(sessionId));
-      const ok = session.payment_status === "paid"
-        && session.metadata?.bookingId === b.id
-        && session.metadata?.txnId === txnId
-        && session.amount_total === pay.amountUSDcents;
-      if (!ok) return fail(res, 422, "Payment could not be verified with Stripe yet.");
-    } catch (e) { return fail(res, 502, "Stripe verification failed: " + (e as Error).message); }
-  } else if (!String(sessionId || "").startsWith("mock_")) {
-    return fail(res, 422, "Invalid payment session.");
-  }
+  if (!stripe) return fail(res, 503, "Payments are not configured on the server.");
+  if (!sessionId) return fail(res, 422, "Invalid payment session.");
+  try {
+    const session = await stripe.checkout.sessions.retrieve(String(sessionId));
+    const ok = session.payment_status === "paid"
+      && session.metadata?.bookingId === b.id
+      && session.metadata?.txnId === txnId
+      && session.amount_total === pay.amountUSDcents;
+    if (!ok) return fail(res, 422, "Payment could not be verified with Stripe yet.");
+  } catch (e) { return fail(res, 502, "Stripe verification failed: " + (e as Error).message); }
   const updated = await markPaid(txnId, sessionId);
   res.json({ success: true, message: "Payment verified. Thank you — enjoy NenyaHome!", data: updated });
 });
@@ -115,7 +104,7 @@ router.post("/verify", requireAuth, async (req: AuthedRequest, res) => {
 // Stripe webhook — registered in index.ts with express.raw() before json parsing
 export async function stripeWebhook(req: import("express").Request, res: import("express").Response) {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!stripe || !secret) return res.status(200).json({ received: true, note: "webhook not configured (test/mock mode)" });
+  if (!stripe || !secret) return res.status(200).json({ received: true, note: "webhook not configured" });
   const sig = req.headers["stripe-signature"] as string;
   let event: Stripe.Event;
   try { event = stripe.webhooks.constructEvent(req.body as Buffer, sig, secret); }
