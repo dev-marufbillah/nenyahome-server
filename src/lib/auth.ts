@@ -1,6 +1,15 @@
 import type { NextFunction, Request, Response } from "express";
-import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
 import { userById, users } from "./store";
+
+// jose is ESM-only — loaded lazily via dynamic import() so this module also
+// works when compiled to CommonJS (e.g. Vercel serverless functions, where a
+// static require("jose") throws ERR_REQUIRE_ESM).
+type JoseMod = typeof import("jose");
+let josePromise: Promise<JoseMod> | null = null;
+function loadJose(): Promise<JoseMod> {
+  josePromise ??= import("jose");
+  return josePromise;
+}
 import type { Role } from "./types";
 
 export interface AuthedRequest extends Request {
@@ -10,28 +19,23 @@ export interface AuthedRequest extends Request {
 const secret = new TextEncoder().encode(
   process.env.AUTH_JWT_SECRET || process.env.BETTER_AUTH_SECRET || "dev-only-change-me-in-production"
 );
-let remoteJwks: ReturnType<typeof createRemoteJWKSet> | null = null;
-function getJwks() {
-  const base = process.env.BETTER_AUTH_URL;
-  if (base && !base.includes("localhost:3000")) {
-    remoteJwks ??= createRemoteJWKSet(new URL(`${base.replace(/\/$/, "")}/api/auth/jwks`));
-    return remoteJwks;
-  }
-  return createLocalJWKSet({ keys: [] } as never); // replaced below by HS256 path
-}
+let remoteJwks: ReturnType<JoseMod["createRemoteJWKSet"]> | null = null;
 
 /** Verify Better Auth JWTs (JWKS, issuer + audience) or the local HS256 dev token. */
 export async function verifyToken(token: string) {
   const issuer = process.env.AUTH_JWT_ISSUER || process.env.BETTER_AUTH_URL || "http://localhost:3000";
   const audience = process.env.AUTH_JWT_AUDIENCE || "nenyahome-server";
+  const jose = await loadJose();
   // Try JWKS first when a real (non-localhost) Better Auth URL is configured.
   if (process.env.BETTER_AUTH_URL && !process.env.BETTER_AUTH_URL.includes("localhost")) {
     try {
-      const { payload } = await jwtVerify(token, getJwks(), { issuer, audience });
+      const base = process.env.BETTER_AUTH_URL.replace(/\/$/, "");
+      remoteJwks ??= jose.createRemoteJWKSet(new URL(`${base}/api/auth/jwks`));
+      const { payload } = await jose.jwtVerify(token, remoteJwks, { issuer, audience });
       return payload;
     } catch { /* fall through to HS256 */ }
   }
-  const { payload } = await jwtVerify(token, secret, {
+  const { payload } = await jose.jwtVerify(token, secret, {
     issuer: process.env.AUTH_JWT_ISSUER || "nenyahome-local",
     audience,
   });
@@ -41,6 +45,7 @@ export async function verifyToken(token: string) {
 export async function signDevToken(userId: string) {
   const u = userById(userId);
   if (!u) throw new Error("User not found");
+  const { SignJWT } = await loadJose();
   return new SignJWT({ role: u.role })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(u.id)
