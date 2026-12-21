@@ -40,7 +40,7 @@ export function matchProperties(needs: ParsedNeeds, properties: PropertyRec[]) {
 async function askGemini(userMessage: string, realData: unknown): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+  const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
   const prompt = [
     "You are NenyaHome Assistant, a helpful real-estate stay assistant for NenyaHome (Bangladesh).",
     "Use ONLY the JSON data below. Never invent properties, prices, or availability. If nothing matches, say so kindly and offer the closest real option from the data.",
