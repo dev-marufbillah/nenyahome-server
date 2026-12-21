@@ -1,17 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, createPublicKey, timingSafeEqual, verify as cryptoVerify } from "crypto";
 import mongoose from "mongoose";
 import { userById } from "./store";
 
-// jose is ESM-only \u2014 loaded lazily via dynamic import() so this module also
-// works when compiled to CommonJS (e.g. Vercel serverless functions, where a
-// static require("jose") throws ERR_REQUIRE_ESM).
-type JoseMod = typeof import("jose");
-let josePromise: Promise<JoseMod> | null = null;
-function loadJose(): Promise<JoseMod> {
-  josePromise ??= import("jose");
-  return josePromise;
-}
 import type { Role } from "./types";
 
 export interface AuthedRequest extends Request {
@@ -20,7 +11,6 @@ export interface AuthedRequest extends Request {
 
 const secretStr = () =>
   process.env.AUTH_JWT_SECRET || process.env.BETTER_AUTH_SECRET || "dev-only-change-me-in-production";
-let remoteJwks: ReturnType<JoseMod["createRemoteJWKSet"]> | null = null;
 
 // Manual HS256 (sign + verify) via node:crypto: robust under Vercel's bundler
 // where the ESM-only jose dynamic import can fail. jose is still used for
@@ -51,19 +41,50 @@ function verifyHs256(token: string, issuer: string, audience: string): Record<st
   return payload;
 }
 
-/** Verify Better Auth JWTs (JWKS, issuer + audience) or the local HS256 dev token. */
+/** Verify Better Auth JWTs (JWKS, issuer + audience) or the local HS256 dev token.
+ *  Ed25519 verification is done manually with node:crypto + fetched JWKS:
+ *  the ESM-only jose package cannot be loaded reliably under the Vercel bundler. */
+type Jwk = Record<string, string>;
+let jwksCache: { keys: Jwk[]; at: number } | null = null;
+async function fetchJwks(base: string): Promise<Jwk[]> {
+  if (jwksCache && Date.now() - jwksCache.at < 10 * 60 * 1000) return jwksCache.keys;
+  const r = await fetch(base + "/api/auth/jwks");
+  if (!r.ok) throw new Error("jwks fetch failed");
+  const j = (await r.json()) as { keys: Jwk[] };
+  jwksCache = { keys: j.keys, at: Date.now() };
+  return j.keys;
+}
+async function verifyBaJwt(token: string, issuer: string, audience: string): Promise<Record<string, unknown>> {
+  const base = (process.env.BETTER_AUTH_URL || "").replace(/\/$/, "");
+  if (!base) throw new Error("Better Auth URL not configured");
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("bad token");
+  const [h, pl, sg] = parts;
+  const header = JSON.parse(Buffer.from(h, "base64url").toString("utf8")) as { kid?: string; alg?: string };
+  if (header.alg !== "EdDSA") throw new Error("unexpected alg");
+  let keys = await fetchJwks(base);
+  let jwk = header.kid ? keys.find((k) => k.kid === header.kid) : keys[0];
+  if (!jwk) {
+    jwksCache = null;
+    keys = await fetchJwks(base);
+    jwk = header.kid ? keys.find((k) => k.kid === header.kid) : keys[0];
+  }
+  if (!jwk) throw new Error("signing key not found");
+  const pub = createPublicKey({ key: jwk as unknown as Record<string, string>, format: "jwk" } as never);
+  if (!cryptoVerify(null, Buffer.from(h + "." + pl), pub, Buffer.from(sg, "base64url"))) throw new Error("bad signature");
+  const payload = JSON.parse(Buffer.from(pl, "base64url").toString("utf8")) as Record<string, unknown>;
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp === "number" && payload.exp < now) throw new Error("expired");
+  if (payload.iss !== issuer) throw new Error("bad issuer");
+  const aud = payload.aud;
+  if (aud !== audience && !(Array.isArray(aud) && aud.includes(audience))) throw new Error("bad audience");
+  return payload;
+}
 export async function verifyToken(token: string) {
   const issuer = process.env.AUTH_JWT_ISSUER || process.env.BETTER_AUTH_URL || "http://localhost:3000";
   const audience = process.env.AUTH_JWT_AUDIENCE || "nenyahome-server";
-  // Try JWKS first when a real (non-localhost) Better Auth URL is configured.
   if (process.env.BETTER_AUTH_URL) {
-    try {
-      const jose = await loadJose();
-      const base = process.env.BETTER_AUTH_URL.replace(/\/$/, "");
-      remoteJwks ??= jose.createRemoteJWKSet(new URL(base + "/api/auth/jwks"));
-      const { payload } = await jose.jwtVerify(token, remoteJwks, { issuer, audience });
-      return payload;
-    } catch { /* fall through to HS256 */ }
+    try { return await verifyBaJwt(token, issuer, audience); } catch { /* fall through to HS256 */ }
   }
   return verifyHs256(token, process.env.AUTH_JWT_ISSUER || "nenyahome-local", audience);
 }
