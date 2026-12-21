@@ -51,6 +51,18 @@ app.post("/api/auth/dev-login", async (req, res) => {
   const u = users.find((x) => x.email.toLowerCase() === email);
   if (!u) return res.status(404).json({ success: false, message: "No seeded user with that email." });
   if (u.status !== "active") return res.status(403).json({ success: false, message: "Account deactivated." });
+  // Seeded demo accounts must present their correct password — a wrong
+  // password must never receive a token.
+  const DEMO_PASSWORDS: Record<string, string> = {
+    "admin@nenyahome.com": "Admin#123",
+    "manager@nenyahome.com": "Manager#123",
+    "manager2@nenyahome.com": "Manager#123",
+    "customer@nenyahome.com": "Customer#123",
+  };
+  const expectedPassword = DEMO_PASSWORDS[email];
+  if (expectedPassword && String(req.body?.password || "") !== expectedPassword) {
+    return res.status(401).json({ success: false, message: "Invalid email or password." });
+  }
   const token = await signDevToken(u.id);
   res.json({ success: true, data: { token, user: u } });
 });
