@@ -7,9 +7,12 @@ import {
 import { bdtToUsdCents, type PaymentRec } from "../lib/types";
 
 const router = Router();
-const stripe = process.env.STRIPE_SECRET_KEY?.startsWith("sk_test")
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
+const stripeKey = process.env.STRIPE_SECRET_KEY || "";
+const stripe =
+  stripeKey.startsWith("sk_test") || stripeKey.startsWith("sk_live") ||
+  stripeKey.startsWith("rk_test") || stripeKey.startsWith("rk_live")
+    ? new Stripe(stripeKey)
+    : null;
 const clientUrl = () => (process.env.CLIENT_URL || process.env.CORS_ORIGINS?.split(",")[0] || "http://localhost:3000").replace(/\/$/, "");
 
 async function alreadyPaid(bookingId: string) {
