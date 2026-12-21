@@ -23,7 +23,7 @@ export const U = {
   bath1: "photo-1620626011761-996317b8d101",
   bath2: "photo-1552321554-5fefe8c9ef14",
   balcony: "photo-1600566753086-00f18fb6b3ea",
-  garden: "photo-1416879595882-3373a08dbb65",
+  garden: "photo-1556912167-f556f1f39fdf",
   apt1: "photo-1560448204-e02f11c3d0e2",
   apt2: "photo-1502672260266-1c1ef2d93688",
 };
