@@ -2,7 +2,7 @@ import { Router } from "express";
 import Stripe from "stripe";
 import { requireAuth, requireRole, fail, type AuthedRequest } from "../lib/auth";
 import {
-  bookingById, createPayment, listPayments, notify, paymentByTxnId, updateBooking, updatePaymentByTxnId,
+  bookingById, createPayment, listPayments, listUsers, notify, paymentByTxnId, updateBooking, updatePaymentByTxnId,
 } from "../lib/store";
 import { bdtToUsdCents, type PaymentRec } from "../lib/types";
 
@@ -123,7 +123,9 @@ router.get("/", requireAuth, async (req: AuthedRequest, res) => {
   if (req.user!.role === "manager") list = list.filter((p) => p.managerId === req.user!.id);
   const status = String(req.query.status || "");
   if (status) list = list.filter((p) => p.status === status);
-  res.json({ success: true, data: list, revenueBDT: list.filter((p) => p.status === "paid").reduce((a, p) => a + p.amountBDT, 0) });
+  const names = new Map((await listUsers()).map((u) => [u.id, u.name]));
+  const enriched = list.map((p) => ({ ...p, customerName: names.get(p.customerId) || "NenyaHome guest" }));
+  res.json({ success: true, data: enriched, revenueBDT: list.filter((p) => p.status === "paid").reduce((a, p) => a + p.amountBDT, 0) });
 });
 
 router.post("/:txnId/refund", requireAuth, requireRole("admin"), async (req, res) => {

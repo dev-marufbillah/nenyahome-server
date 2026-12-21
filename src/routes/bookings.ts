@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireAuth, requireRole, fail, type AuthedRequest } from "../lib/auth";
 import {
   bookingById, createBooking, createIssue, createReview, listBookings,
-  listNotifications, notify, propertyById, reviewByBookingId, uid, updateBooking, userById,
+  listNotifications, listUsers, notify, propertyById, reviewByBookingId, uid, updateBooking, userById,
 } from "../lib/store";
 import { BOOKING_TRANSITIONS, type BookingRec, type BookingStatus } from "../lib/types";
 
@@ -56,7 +56,11 @@ router.get("/mine", requireAuth, async (req: AuthedRequest, res) => {
 });
 router.get("/manager", requireAuth, requireRole("manager", "admin"), async (req: AuthedRequest, res) => {
   const list = req.user!.role === "admin" ? await listBookings() : await listBookings({ managerId: req.user!.id });
-  res.json({ success: true, data: list });
+  // Enrich with the guest's display name (Better Auth users included) so the
+  // manager UI never has to guess identity from legacy seed data.
+  const names = new Map((await listUsers()).map((u) => [u.id, u.name]));
+  const enriched = list.map((b) => ({ ...b, customerName: names.get(b.customerId) || "NenyaHome guest" }));
+  res.json({ success: true, data: enriched });
 });
 router.get("/notifications", requireAuth, async (req: AuthedRequest, res) => {
   res.json({ success: true, data: await listNotifications(req.user!.id) });
