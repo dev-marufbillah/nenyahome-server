@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { bookings, categories, contactMessages, notifications, partnerApplications, properties, reviews, siteContent, uid } from "../lib/store";
 import { fail } from "../lib/auth";
 
