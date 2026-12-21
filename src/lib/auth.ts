@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { createHmac, timingSafeEqual } from "crypto";
+import mongoose from "mongoose";
 import { userById } from "./store";
 
 // jose is ESM-only \u2014 loaded lazily via dynamic import() so this module also
@@ -55,7 +56,7 @@ export async function verifyToken(token: string) {
   const issuer = process.env.AUTH_JWT_ISSUER || process.env.BETTER_AUTH_URL || "http://localhost:3000";
   const audience = process.env.AUTH_JWT_AUDIENCE || "nenyahome-server";
   // Try JWKS first when a real (non-localhost) Better Auth URL is configured.
-  if (process.env.BETTER_AUTH_URL && !process.env.BETTER_AUTH_URL.includes("localhost")) {
+  if (process.env.BETTER_AUTH_URL) {
     try {
       const jose = await loadJose();
       const base = process.env.BETTER_AUTH_URL.replace(/\/$/, "");
@@ -79,6 +80,30 @@ export async function signDevToken(userId: string) {
   });
 }
 
+interface BaUserRec { email?: string; role?: Role; status?: string; banned?: boolean }
+
+/** Better Auth users live in the "user" collection of the same MongoDB.
+ *  Resolve them when the token subject is not a seeded app user. */
+async function baUserById(sub: string): Promise<BaUserRec | null> {
+  try {
+    const db = mongoose.connection.db;
+    if (!db || !sub) return null;
+    let oid: mongoose.Types.ObjectId | null = null;
+    try { oid = new mongoose.Types.ObjectId(sub); } catch { oid = null; }
+    const doc = oid
+      ? await db.collection("user").findOne({ _id: oid })
+      : await db.collection("user").findOne({ _id: sub } as never);
+    if (!doc) return null;
+    const d = doc as unknown as Record<string, unknown>;
+    return {
+      email: typeof d.email === "string" ? d.email : undefined,
+      role: (d.role as Role) || undefined,
+      status: typeof d.status === "string" ? d.status : undefined,
+      banned: d.banned === true || undefined,
+    };
+  } catch { return null; }
+}
+
 export async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
@@ -95,10 +120,11 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     const payload = await verifyToken(token);
     const sub = String(payload.sub || (payload as Record<string, unknown>).id || "");
     const dbUser = await userById(sub);
-    const email = String((payload as Record<string, unknown>).email || dbUser?.email || "");
-    const role = ((payload as Record<string, unknown>).role as Role) || dbUser?.role || "customer";
-    if (dbUser && dbUser.status !== "active") return res.status(403).json({ success: false, message: "This account is deactivated. Contact NenyaHome support." });
-    req.user = { id: sub, email, role: dbUser?.role || role };
+    const baUser = dbUser ? null : await baUserById(sub);
+    const email = String((payload as Record<string, unknown>).email || dbUser?.email || baUser?.email || "");
+    const role = ((payload as Record<string, unknown>).role as Role) || dbUser?.role || baUser?.role || "customer";
+    if ((dbUser && dbUser.status !== "active") || baUser?.status === "inactive" || baUser?.banned === true) return res.status(403).json({ success: false, message: "This account is deactivated. Contact NenyaHome support." });
+    req.user = { id: sub, email, role: dbUser?.role || baUser?.role || role };
     return next();
   } catch {
     return res.status(401).json({ success: false, message: "Session expired. Please log in again." });
