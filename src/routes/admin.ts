@@ -49,7 +49,7 @@ router.get("/users", ...adminOnly, (req, res) => {
   const q = String(req.query.search || "").toLowerCase();
   const role = String(req.query.role || "");
   let list = users;
-  if (q) list = list.filter((u) => u.name + " " + u.email.toLowerCase().includes(q));
+  if (q) list = list.filter((u) => (u.name + " " + u.email).toLowerCase().includes(q));
   if (role) list = list.filter((u) => u.role === role);
   res.json({ success: true, data: list });
 });

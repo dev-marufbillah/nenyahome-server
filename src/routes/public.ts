@@ -18,7 +18,7 @@ router.get("/properties", (req, res) => {
   if (q.featured === "true") list = list.filter((p) => p.featured);
   if (q.search) {
     const s = q.search.toLowerCase();
-    list = list.filter((p) => p.name + " " + p.location + " " + p.description.toLowerCase().includes(s));
+    list = list.filter((p) => (p.name + " " + p.location + " " + p.description).toLowerCase().includes(s));
   }
   if (q.category) {
     const catQ = q.category;
