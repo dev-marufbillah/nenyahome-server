@@ -44,7 +44,7 @@ export const PropertyModel = mongoose.models.Property || mongoose.model("Propert
   images: [String], features: [featureSchema], houseRules: String, additionalInfo: String,
   managerId: { type: String, index: true }, businessName: String,
   isPublished: { type: Boolean, default: true }, isArchived: { type: Boolean, default: false },
-  featured: { type: Boolean, default: false }, createdAt: String,
+  featured: { type: Boolean, default: false }, blockedDates: { type: [String], default: [] }, createdAt: String,
 }));
 
 export const BookingModel = mongoose.models.Booking || mongoose.model("Booking", new Schema({

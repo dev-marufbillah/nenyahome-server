@@ -13,6 +13,45 @@ router.get("/health", (_req, res) => {
   res.json({ success: true, service: "NenyaHome Server", status: "ok", time: new Date().toISOString(), uptimePinger: "GET /api/health every 5 minutes keeps free hosts awake" });
 });
 
+
+const BLOCKING_STATUSES = new Set(["confirmed", "preparation", "in_progress"]);
+function parseStayRange(checkIn?: string, checkOut?: string) {
+  if (!checkIn || !checkOut) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(checkIn) || !/^\d{4}-\d{2}-\d{2}$/.test(checkOut)) return null;
+  const [y1, m1, d1] = checkIn.split("-").map(Number);
+  const [y2, m2, d2] = checkOut.split("-").map(Number);
+  const t1 = Date.UTC(y1, m1 - 1, d1), t2 = Date.UTC(y2, m2 - 1, d2);
+  const chk = (t: number, y: number, m: number, d: number) => { const dt = new Date(t); return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d; };
+  if (!chk(t1, y1, m1, d1) || !chk(t2, y2, m2, d2)) return null;
+  const nights = Math.round((t2 - t1) / 86400000);
+  const today = new Date().toISOString().slice(0, 10);
+  if (nights < 1 || nights > 365 || checkIn < today) return null;
+  return { checkIn, checkOut, nights };
+}
+function filterAvailable<T extends { id: string; isPublished: boolean; isArchived: boolean; minNights?: number; blockedDates?: string[] }>(
+  props: T[],
+  bookings: { propertyId: string; checkIn: string; checkOut: string; status: string; purpose?: string }[],
+  range: { checkIn: string; checkOut: string; nights: number },
+): T[] {
+  return props.filter((p) => {
+    if (range.nights < (p.minNights || 1)) return false;
+    if ((p.blockedDates || []).some((d) => d >= range.checkIn && d < range.checkOut)) return false;
+    return !bookings.some((b) =>
+      b.propertyId === p.id &&
+      (BLOCKING_STATUSES.has(b.status) || (b.purpose === "blocked" && b.status !== "cancelled" && b.status !== "rejected")) &&
+      b.checkIn < range.checkOut && b.checkOut > range.checkIn,
+    );
+  });
+}
+
+router.get("/availability/count", async (req, res) => {
+  const range = parseStayRange(req.query.checkIn as string | undefined, req.query.checkOut as string | undefined);
+  if (!range) return fail(res, 400, "Please choose a valid future check-in and check-out date.");
+  const props = (await listProperties()).filter((p) => p.isPublished && !p.isArchived);
+  const available = filterAvailable(props, await listBookings(), range);
+  res.json({ success: true, data: { count: available.length, nights: range.nights, checkIn: range.checkIn, checkOut: range.checkOut } });
+});
+
 router.get("/categories", async (_req, res) => res.json({ success: true, data: await listCategories() }));
 
 router.get("/properties", async (req, res) => {
@@ -20,6 +59,11 @@ router.get("/properties", async (req, res) => {
   const categories = await listCategories();
   const allReviews = await listReviews();
   let list = (await listProperties()).filter((p) => p.isPublished && !p.isArchived);
+  if (q.checkIn || q.checkOut) {
+    const range = parseStayRange(q.checkIn, q.checkOut);
+    if (!range) return fail(res, 400, "Please choose a valid future check-in and check-out date.");
+    list = filterAvailable(list, await listBookings(), range);
+  }
   if (q.featured === "true") list = list.filter((p) => p.featured);
   if (q.search) {
     const s = q.search.toLowerCase();

@@ -21,6 +21,7 @@ export interface PropertyRec {
   features: FeatureRec[]; houseRules: string; additionalInfo: string;
   managerId: string; businessName: string; isPublished: boolean; isArchived: boolean;
   featured?: boolean; createdAt: string;
+  blockedDates?: string[];
 }
 export interface BookingRec {
   id: string; propertyId: string; customerId: string; managerId: string;

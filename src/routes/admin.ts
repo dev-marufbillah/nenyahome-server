@@ -132,7 +132,7 @@ export const propertySchema = z.object({
     category: z.enum(["Interior", "Exterior", "Amenity", "Nearby"]), image: z.string().optional(),
   })).default([]),
   houseRules: z.string().default(""), additionalInfo: z.string().default(""),
-  isPublished: z.boolean().default(true),
+  isPublished: z.boolean().default(true), blockedDates: z.array(z.string()).default([]),
 });
 async function upsertProperty(req: AuthedRequest, id?: string) {
   const parsed = propertySchema.safeParse(req.body);
@@ -146,7 +146,7 @@ async function upsertProperty(req: AuthedRequest, id?: string) {
       pricePerNight: d.pricePerNight, minNights: d.minNights, maxGuests: d.maxGuests,
       bedrooms: d.bedrooms, bathrooms: d.bathrooms, sizeSqft: d.sizeSqft, images: d.images,
       features: d.features as FeatureRec[], houseRules: d.houseRules, additionalInfo: d.additionalInfo,
-      isPublished: d.isPublished,
+      isPublished: d.isPublished, blockedDates: d.blockedDates,
     });
     return { property: updated };
   }
@@ -157,7 +157,7 @@ async function upsertProperty(req: AuthedRequest, id?: string) {
     pricePerNight: d.pricePerNight, minNights: d.minNights, maxGuests: d.maxGuests,
     bedrooms: d.bedrooms, bathrooms: d.bathrooms, sizeSqft: d.sizeSqft, images: d.images,
     features: d.features as FeatureRec[], houseRules: d.houseRules, additionalInfo: d.additionalInfo,
-    isPublished: d.isPublished, managerId: req.user!.id,
+    isPublished: d.isPublished, blockedDates: d.blockedDates, managerId: req.user!.id,
     businessName: biz?.name || "NenyaHome Partner", isArchived: false, createdAt: new Date().toISOString(),
   });
   return { property };
