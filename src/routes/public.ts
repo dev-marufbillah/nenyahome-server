@@ -69,13 +69,18 @@ router.get("/stats", async (_req, res) => {
   const properties = await listProperties();
   const bookings = await listBookings();
   const categories = await listCategories();
+  const reviews = await listReviews();
+  const ratingAvg = reviews.length ? Math.round((reviews.reduce((a, r) => a + (r.rating || 0), 0) / reviews.length) * 10) / 10 : 0;
   res.json({
     success: true,
     data: {
       properties: properties.filter((p) => p.isPublished && !p.isArchived).length,
       bookings: bookings.length,
+      completedStays: bookings.filter((b) => b.status === "completed").length,
       categories: categories.length,
       partners: new Set(properties.map((p) => p.managerId)).size,
+      avgRating: ratingAvg,
+      reviewCount: reviews.length,
     },
   });
 });
